@@ -1,0 +1,5 @@
+.deps/
+.venv/
+.cache/
+__pycache__/
+samples/*.pdf

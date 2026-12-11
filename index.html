@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>现金流量表校对</title>
+<style>
+:root{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:#18352d;background:#f5f4ed;font-size:14px;--ink:#18352d;--muted:#52675e;--line:#d6ddd4;--green:#18533f;--amber:#805019;--paper:#fffefa}
+*{box-sizing:border-box}
+body{margin:0}
+header,main{max-width:1600px;margin:auto;padding-inline:clamp(16px,4vw,60px)}
+header{border-bottom:1px solid var(--line);padding-block:26px 20px}
+h1{font-size:clamp(27px,4vw,40px);font-weight:700;letter-spacing:-.035em;margin:0 0 5px}
+h2{font-size:17px;margin:0}
+p{line-height:1.65}
+header p{margin:0;color:var(--muted)}
+main{padding-block:20px 40px}
+form,.actions,.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+form{padding:13px 0 17px;border-bottom:1px solid var(--line)}
+label{font-weight:650}
+input,button{font:inherit;color:inherit}
+input[type=file]{max-width:100%;width:235px}
+input::file-selector-button,button{padding:8px 12px;background:#fdfcf6;border:1px solid #a9b9af;border-radius:5px;cursor:pointer;font-weight:650}
+button.primary{color:white;background:var(--green);border-color:var(--green)}
+button:hover:not(:disabled),input::file-selector-button:hover{filter:brightness(.93)}
+button:disabled{opacity:.49;cursor:default}
+input[type=number]{width:70px;border:1px solid #a9b9af;border-radius:5px;padding:8px;background:var(--paper)}
+:focus-visible{outline:2px solid #287a5c;outline-offset:2px}
+a{color:var(--green);text-underline-offset:3px}
+#status{min-height:24px;color:var(--muted);margin:12px 0}
+#status.error{color:#8b292a}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.18fr);gap:18px;align-items:start}
+.panel{border:1px solid var(--line);background:var(--paper);border-radius:9px;overflow:hidden}
+.panel-header{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#pageNumber,#summary,#meta{font-size:12px;color:var(--muted)}
+.paper-well{background:#e7ebe4;height:clamp(390px,70vh,770px);overflow:auto;scroll-padding:60px;padding:18px}
+.paper{position:relative;max-width:790px;margin:auto;box-shadow:0 2px 15px #2d433227}
+.paper.zoomed{width:max(750px,100%);max-width:none;margin:0}
+.paper img{display:block;width:100%}
+#marker{position:absolute;border:2px solid #a05e18;background:#f3bf5166;pointer-events:none}
+.toolbar{padding:10px 14px;border-bottom:1px solid var(--line)}
+.table-wrap{overflow:auto;max-height:58vh}
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+th{position:sticky;top:0;background:#eaf0e8;z-index:1;font-size:12px;padding:9px 6px;text-align:left}
+th:nth-child(1){width:40%}th:nth-child(2),th:nth-child(3){width:23%}
+th:not(:first-child){text-align:center}
+td{border-bottom:1px solid #e6eae1;padding:2px 4px;vertical-align:top}
+td input{display:block;width:100%;border:1px solid transparent;background:transparent;padding:7px 4px;min-width:0;border-radius:3px;font-size:12px}
+td input:hover{border-color:#afbbb0}
+td:nth-child(2) input,td:nth-child(3) input{font-variant-numeric:tabular-nums;text-align:right}
+tr.flagged{background:#fff4db}
+tr.reviewed{background:#edf5eb}
+td:last-child{text-align:center}
+.row-state{width:100%;padding:5px 0;font-size:11px;border-color:transparent;background:transparent;color:var(--amber)}
+.reviewed .row-state{color:var(--green)}
+#detail{min-height:69px;border-top:1px solid var(--line);padding:10px 14px;color:var(--muted);font-size:13px;line-height:1.6}
+#detail strong{color:var(--ink)}
+.actions{border-top:1px solid var(--line);padding:10px 14px}
+details{padding:9px 14px;border-top:1px solid var(--line)}
+summary{cursor:pointer;font-weight:650}
+#extras li{margin:5px 0}
+[hidden]{display:none!important}
+@media(max-width:800px){.workspace{grid-template-columns:1fr}.paper-well{height:380px}.table-wrap{max-height:430px}table{min-width:460px}}
+</style>
+<header>
+  <h1>现金流量表校对</h1>
+  <p>核对中文公告里金额的项目归属，确认后导出 Excel。</p>
+</header>
+<main>
+  <form id="inputForm">
+    <label for="pdf">公告 PDF</label><input id="pdf" type="file" accept="application/pdf,.pdf">
+    <label for="page">PDF 页码</label><input id="page" type="number" value="25" min="1" required>
+    <button class="primary" type="submit">解析所选页</button>
+    <button id="sample" type="button" hidden>打开公开样本</button>
+    <a href="https://www.xgd.com/static/upload/file/20220726/1658803467765795.pdf#page=25" target="_blank" rel="noopener">样本原文</a>
+  </form>
+  <p id="status" role="status" aria-live="polite">请选择带有项目、本期和上期三列的现金流量表页面。</p>
+  <div class="workspace" id="workspace" hidden>
+    <section class="panel" id="sourcePanel" aria-labelledby="sourceHeading">
+      <div class="panel-header"><h2 id="sourceHeading">公告原文</h2><span id="pageNumber"></span><button id="zoom" type="button" aria-pressed="false">放大原文</button></div>
+      <div class="paper-well"><div class="paper"><img id="source" alt="所选页的 PDF 原文"><div id="marker" hidden></div></div></div>
+    </section>
+    <section class="panel" aria-labelledby="reviewHeading">
+      <div class="panel-header"><h2 id="reviewHeading">待校对表格</h2><span id="summary"></span></div>
+      <div class="toolbar">
+        <label><input id="onlyFlags" type="checkbox"> 只看待核对</label>
+        <span id="meta"></span>
+      </div>
+      <div class="table-wrap" tabindex="0" aria-label="校对表格，可横向和纵向滚动">
+        <table aria-label="从现金流量表提取的项目和金额">
+          <thead><tr><th>项目</th><th>本期发生额</th><th>上期发生额</th><th>核对</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="detail" aria-live="polite">点击单元格查看原文。金额和项目均可编辑。</div>
+      <details id="extraPanel" hidden><summary>PDFium 对照中的未匹配金额</summary><ul id="extras"></ul></details>
+      <div class="actions">
+        <button id="add" type="button">添加一行</button>
+        <button id="check" type="button">重新检查小计</button>
+        <button id="export" class="primary" type="button">导出 Excel</button>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const form = byId("inputForm"), status = byId("status"), marker = byId("marker");
+const headings = ["项目", "本期发生额", "上期发生额"];
+let result, filename, lastBox, busy = false;
+
+function notify(message, error = false) {
+  status.textContent = message;
+  status.classList.toggle("error", error);
+}
+
+async function request(path, body, binary = false) {
+  const response = await fetch(path, {method: "POST", body});
+  if (!response.ok) {
+    const info = await response.json();
+    throw new Error(info.error);
+  }
+  return binary ? response.blob() : response.json();
+}
+
+function mark(box) {
+  lastBox = box;
+  marker.hidden = !box;
+  if (!box) return;
+  const [left, top, right, bottom] = box.map(n => Math.max(0, Math.min(1, n)));
+  Object.assign(marker.style, {
+    left: left * 100 + "%", top: top * 100 + "%",
+    width: Math.max(0, right - left) * 100 + "%", height: Math.max(0, bottom - top) * 100 + "%"
+  });
+  const well = marker.closest(".paper-well");
+  const markerRect = marker.getBoundingClientRect(), wellRect = well.getBoundingClientRect();
+  if (markerRect.top < wellRect.top || markerRect.bottom > wellRect.bottom) {
+    well.scrollTop += markerRect.top - wellRect.top - 60;
+  }
+  if (markerRect.left < wellRect.left || markerRect.right > wellRect.right) {
+    well.scrollLeft += markerRect.left - wellRect.left - 20;
+  }
+}
+
+byId("zoom").addEventListener("click", event => {
+  const zoomed = marker.parentElement.classList.toggle("zoomed");
+  event.currentTarget.setAttribute("aria-pressed", String(zoomed));
+  event.currentTarget.textContent = zoomed ? "还原大小" : "放大原文";
+  mark(lastBox);
+});
+
+function reasons(row, index) {
+  return [...row.flags, ...result.checks.filter(check => check.row === index).map(check => check.message)];
+}
+
+function inspect(row, index, col) {
+  const number = row.other?.[col];
+  const box = row.boxes[col] || row.otherBoxes?.[col];
+  mark(box || result.tableBox);
+  const detail = byId("detail");
+  const name = document.createElement("strong");
+  name.textContent = row.values[0] || "未填写项目";
+  const info = [headings[col], number !== undefined ? "PDFium 对照：" + (number || "空白") : "",
+    ...reasons(row, index), box ? "" : "已定位至整表"].filter(Boolean).join("　");
+  detail.replaceChildren(name, document.createElement("br"), document.createTextNode(info));
+  if (window.matchMedia("(max-width:800px)").matches) {
+    const link = document.createElement("a");
+    link.href = "#sourcePanel";
+    link.textContent = "查看原文位置";
+    detail.append("　", link);
+  }
+}
+
+function render() {
+  const body = byId("rows");
+  body.replaceChildren();
+  let pending = 0;
+  result.rows.forEach((row, index) => {
+    const issues = reasons(row, index);
+    if (issues.length && !row.reviewed) pending++;
+    if (byId("onlyFlags").checked && (!issues.length || row.reviewed)) return;
+    const tr = document.createElement("tr");
+    tr.className = row.reviewed ? "reviewed" : (issues.length ? "flagged" : "");
+    row.values.forEach((value, col) => {
+      const td = tr.insertCell(), input = document.createElement("input");
+      input.type = "text";
+      input.value = value;
+      input.maxLength = 500;
+      input.setAttribute("aria-label", "第 " + (index + 1) + " 行 " + headings[col]);
+      input.addEventListener("focus", () => inspect(row, index, col));
+      input.addEventListener("input", () => {
+        row.values[col] = input.value;
+        if (row.reviewed) {
+          row.reviewed = false;
+          tr.className = issues.length ? "flagged" : "";
+          state.textContent = issues.length ? "核对" : "确认";
+          if (issues.length) byId("summary").textContent = countPending();
+        }
+      });
+      td.append(input);
+    });
+    const state = document.createElement("button");
+    state.className = "row-state";
+    state.dataset.row = index;
+    state.textContent = row.reviewed ? "已确认" : (issues.length ? "核对" : "确认");
+    state.type = "button";
+    state.setAttribute("aria-label", "切换第 " + (index + 1) + " 行核对状态");
+    state.addEventListener("click", () => {
+      row.reviewed = !row.reviewed;
+      render();
+      (body.querySelector('[data-row="' + index + '"]') || body.querySelector(".row-state") || byId("onlyFlags")).focus();
+    });
+    tr.insertCell().append(state);
+    body.append(tr);
+  });
+  byId("summary").textContent = countPending(pending);
+}
+
+function countPending(count = result.rows.filter((row, i) => !row.reviewed && reasons(row, i).length).length) {
+  return result.rows.length + " 行 · " + count + " 行待核对";
+}
+
+async function load(useSample) {
+  if (busy) return;
+  const pdf = byId("pdf").files[0];
+  if (!useSample && !pdf) return notify("请先选择 PDF 文件。", true);
+  const page = useSample ? 25 : Number(byId("page").value);
+  const selectedName = useSample ? "新国都 2018 年第三季度报告" : pdf.name;
+  busy = true;
+  form.querySelectorAll("button").forEach(button => button.disabled = true);
+  notify("正在解析第 " + page + " 页。首次运行可能需要下载识别模型。");
+  try {
+    const data = await request((useSample ? "/api/sample" : "/api/analyze") + "?page=" + page, useSample ? null : pdf);
+    result = data;
+    filename = selectedName;
+    byId("source").src = result.image;
+    byId("pageNumber").textContent = filename + " · 第 " + page + " 页";
+    byId("meta").textContent = result.hasAlternative ? "Docling 默认后端与 PDFium" : "PDFium 未找到对应表格";
+    byId("onlyFlags").checked = false;
+    byId("workspace").hidden = false;
+    byId("detail").textContent = "点击单元格查看原文。金额和项目均可编辑。";
+    byId("extraPanel").hidden = !result.extras.length;
+    byId("extras").replaceChildren(...result.extras.map(row => {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = row.values.filter(Boolean).join("　");
+      button.addEventListener("click", () => mark(row.boxes.find(Boolean) || result.tableBox));
+      item.append(button);
+      return item;
+    }));
+    mark(null);
+    render();
+    notify("解析完成。请查看提示，并根据原文确认金额归属。");
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    busy = false;
+    form.querySelectorAll("button").forEach(button => button.disabled = false);
+  }
+}
+
+form.addEventListener("submit", event => {event.preventDefault(); load(false);});
+byId("sample").addEventListener("click", () => load(true));
+byId("onlyFlags").addEventListener("change", render);
+byId("add").addEventListener("click", () => {
+  result.rows.push({values: ["", "", ""], boxes: [null, null, null], flags: []});
+  byId("onlyFlags").checked = false;
+  render();
+  byId("rows").lastElementChild.querySelector("input").focus();
+});
+function payload() {
+  return JSON.stringify({rows: result.rows.map(row => row.values), source: filename, page: result.page});
+}
+byId("check").addEventListener("click", async () => {
+  if (busy) return;
+  const checkedTable = result;
+  const input = payload();
+  try {
+    const {checks} = await request("/api/check", input);
+    if (busy || result !== checkedTable || input !== payload()) return;
+    const previous = result.checks;
+    result.checks = checks;
+    for (const check of result.checks) {
+      if (!previous.some(item => item.row === check.row && item.message === check.message)) result.rows[check.row].reviewed = false;
+    }
+    render();
+    notify(result.checks.length ? "发现 " + result.checks.length + " 处小计差异。" : "可计算的小计未发现差异。");
+  } catch (error) {notify(error.message, true);}
+});
+byId("export").addEventListener("click", async () => {
+  try {
+    const blob = await request("/api/export", payload(), true);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "现金流量表-校对.xlsx";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    notify("已导出当前表格。");
+  } catch (error) {notify(error.message, true);}
+});
+fetch("/api/ready").then(response => response.json()).then(({sample}) => byId("sample").hidden = !sample);
+</script>
+</html>

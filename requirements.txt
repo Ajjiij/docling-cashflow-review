@@ -1,0 +1,6 @@
+docling==2.134.0
+rapidocr==3.9.1
+onnxruntime
+openpyxl
+pypdfium2
+Pillow
